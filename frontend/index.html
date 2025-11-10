@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Code Review Assistant</title>
+    <link rel="stylesheet" href="styles.css">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Navigation -->
+        <nav class="navbar">
+            <div class="nav-brand">
+                <i class="fas fa-robot"></i>
+                <h1>AI Code Review Assistant</h1>
+            </div>
+            <div class="nav-links">
+                <button class="nav-btn active" data-tab="submit">
+                    <i class="fas fa-plus-circle"></i> Submit Repository
+                </button>
+                <button class="nav-btn" data-tab="monitor">
+                    <i class="fas fa-eye"></i> PR Monitor
+                </button>
+                <button class="nav-btn" data-tab="repositories">
+                    <i class="fas fa-list"></i> Repositories
+                </button>
+                <button class="nav-btn" data-tab="manual">
+                    <i class="fas fa-tools"></i> Manual Review
+                </button>
+            </div>
+        </nav>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <!-- Submit Repository Tab -->
+            <div class="tab-content active" id="submit-tab">
+                <div class="card">
+                    <h2><i class="fas fa-upload"></i> Submit Repository for Analysis</h2>
+                    <p class="subtitle">Let AI agents analyze your repository and provide comprehensive code review feedback</p>
+                    
+                    <form id="submit-form" class="form-group">
+                        <div class="input-group">
+                            <label for="repo-url"><i class="fab fa-github"></i> Repository URL</label>
+                            <input 
+                                type="url" 
+                                id="repo-url" 
+                                placeholder="https://github.com/username/repository"
+                                required
+                            >
+                            <small>Enter a valid GitHub repository URL</small>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="recipient-email"><i class="fas fa-envelope"></i> Recipient Email</label>
+                            <input 
+                                type="email" 
+                                id="recipient-email" 
+                                placeholder="developer@company.com"
+                                required
+                            >
+                            <small>Email address to receive the analysis report</small>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="analysis-type"><i class="fas fa-cog"></i> Analysis Type</label>
+                            <select id="analysis-type" required>
+                                <option value="comprehensive">Comprehensive Review</option>
+                                <option value="security">Security Analysis</option>
+                                <option value="performance">Performance Review</option>
+                                <option value="code-quality">Code Quality Check</option>
+                            </select>
+                        </div>
+
+                        <div class="checkbox-group">
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="include-suggestions" checked>
+                                <span class="checkmark"></span>
+                                Include code improvement suggestions
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="include-security" checked>
+                                <span class="checkmark"></span>
+                                Perform security vulnerability analysis
+                            </label>
+                            <label class="checkbox-label">
+                                <input type="checkbox" id="include-tests">
+                                <span class="checkmark"></span>
+                                Analyze test coverage and quality
+                            </label>
+                        </div>
+
+                        <button type="submit" class="btn-primary">
+                            <i class="fas fa-rocket"></i> Start Analysis
+                        </button>
+                    </form>
+                </div>
+
+                <div id="submit-results" class="results-section" style="display: none;">
+                    <div class="card">
+                        <h3><i class="fas fa-check-circle"></i> Analysis Started</h3>
+                        <div class="status-indicator">
+                            <div class="spinner"></div>
+                            <p>Your repository is being analyzed by our AI agents...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PR Monitor Tab -->
+            <div class="tab-content" id="monitor-tab">
+                <div class="card">
+                    <h2><i class="fas fa-eye"></i> Pull Request Monitoring</h2>
+                    <p class="subtitle">Monitor repositories for new pull requests and get automated reviews</p>
+                    
+                    <form id="monitor-form" class="form-group">
+                        <div class="input-group">
+                            <label for="monitor-repo-url"><i class="fab fa-github"></i> Repository URL</label>
+                            <input 
+                                type="url" 
+                                id="monitor-repo-url" 
+                                placeholder="https://github.com/username/repository"
+                                required
+                            >
+                        </div>
+
+                        <div class="input-group">
+                            <label for="monitor-email"><i class="fas fa-envelope"></i> Notification Email</label>
+                            <input 
+                                type="email" 
+                                id="monitor-email" 
+                                placeholder="developer@company.com"
+                                required
+                            >
+                        </div>
+
+                        <div class="input-group">
+                            <label for="monitor-interval"><i class="fas fa-clock"></i> Check Interval</label>
+                            <select id="monitor-interval">
+                                <option value="5">5 minutes</option>
+                                <option value="15">15 minutes</option>
+                                <option value="30">30 minutes</option>
+                                <option value="60">1 hour</option>
+                            </select>
+                        </div>
+
+                        <button type="submit" class="btn-primary">
+                            <i class="fas fa-play"></i> Start Monitoring
+                        </button>
+                    </form>
+                </div>
+
+                <div id="monitoring-status" class="card" style="display: none;">
+                    <h3><i class="fas fa-heartbeat"></i> Active Monitors</h3>
+                    <div id="active-monitors" class="monitors-list"></div>
+                </div>
+            </div>
+
+            <!-- Repositories Tab -->
+            <div class="tab-content" id="repositories-tab">
+                <div class="card">
+                    <h2><i class="fas fa-list"></i> Analyzed Repositories</h2>
+                    <p class="subtitle">View all repositories that have been analyzed</p>
+                    
+                    <div class="search-bar">
+                        <input type="text" id="repo-search" placeholder="Search repositories...">
+                        <i class="fas fa-search"></i>
+                    </div>
+
+                    <div id="repositories-list" class="repositories-grid">
+                        <div class="loading-indicator">
+                            <div class="spinner"></div>
+                            <p>Loading repositories...</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Manual Review Tab -->
+            <div class="tab-content" id="manual-tab">
+                <div class="card">
+                    <h2><i class="fas fa-tools"></i> Manual Code Review</h2>
+                    <p class="subtitle">Request a specific type of code review for any repository</p>
+                    
+                    <form id="manual-review-form" class="form-group">
+                        <div class="input-group">
+                            <label for="manual-repo-url"><i class="fab fa-github"></i> Repository URL</label>
+                            <input 
+                                type="url" 
+                                id="manual-repo-url" 
+                                placeholder="https://github.com/username/repository"
+                                required
+                            >
+                        </div>
+
+                        <div class="input-group">
+                            <label for="manual-email"><i class="fas fa-envelope"></i> Recipient Email</label>
+                            <input 
+                                type="email" 
+                                id="manual-email" 
+                                placeholder="developer@company.com"
+                                required
+                            >
+                        </div>
+
+                        <div class="input-group">
+                            <label for="review-type"><i class="fas fa-list-check"></i> Review Type</label>
+                            <select id="review-type" required>
+                                <option value="security">Security Analysis</option>
+                                <option value="performance">Performance Optimization</option>
+                                <option value="code-style">Code Style & Standards</option>
+                                <option value="architecture">Architecture Review</option>
+                                <option value="testing">Test Coverage Analysis</option>
+                                <option value="documentation">Documentation Review</option>
+                            </select>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="focus-areas"><i class="fas fa-bullseye"></i> Focus Areas (Optional)</label>
+                            <textarea 
+                                id="focus-areas" 
+                                rows="3"
+                                placeholder="Specify particular files, functions, or areas you'd like the AI to focus on..."
+                            ></textarea>
+                        </div>
+
+                        <button type="submit" class="btn-primary">
+                            <i class="fas fa-search-plus"></i> Start Manual Review
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </main>
+
+        <!-- Status Toast -->
+        <div id="toast" class="toast">
+            <div class="toast-content">
+                <i class="toast-icon"></i>
+                <span class="toast-message"></span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="footer-content">
+            <div class="footer-logo">AI Code Review Assistant</div>
+            <div class="footer-text">
+                Powered by Azure OpenAI & Microsoft Graph API<br>
+                Intelligent multi-agent system for comprehensive code analysis
+            </div>
+            <div class="footer-links">
+                <a href="#" class="footer-link">Documentation</a>
+                <a href="#" class="footer-link">API Reference</a>
+                <a href="#" class="footer-link">GitHub</a>
+                <a href="#" class="footer-link">Support</a>
+            </div>
+        </div>
+    </footer>
+
+    <script src="/app.js"></script>
+</body>
+</html>
