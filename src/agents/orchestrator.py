@@ -162,32 +162,33 @@ class OrchestratorAgent(BaseAgent):
             )
     
     def _prepare_code_files_for_review(self, analysis_data: Dict) -> List[Dict]:
-        """Prepare code files data for code review analysis."""
-        code_files = []
+        """Prepare code files data for code review analysis using ONLY REAL extracted code content."""
         
-        # Get code files from repository analysis
-        repo_code_files = analysis_data.get("code_files", [])
+        # Get the actual extracted code files data from repository analyzer
+        code_files_data = analysis_data.get("code_files_data", {})
+        extracted_files = code_files_data.get("files", [])
         
-        # For now, create mock file content since we don't have actual file reading in this simplified version
-        # In a real implementation, you would read the actual file contents
-        for file_path in repo_code_files[:10]:  # Limit to first 10 files for performance
-            # Extract language from file extension
-            extension = file_path.split('.')[-1] if '.' in file_path else ''
-            language_map = {
-                'py': 'python', 'js': 'javascript', 'ts': 'typescript',
-                'java': 'java', 'cpp': 'cpp', 'cs': 'csharp', 'go': 'go'
-            }
-            language = language_map.get(extension, 'text')
+        if extracted_files:
+            logger.info(f"✅ Found {len(extracted_files)} REAL extracted code files")
             
-            # Create file data structure for review
-            code_files.append({
-                "path": file_path,
-                "language": language,
-                "content": f"// Code content for {file_path}\n// This would contain actual file content in a real implementation",
-                "size": 1000  # Mock size
-            })
+            # Log sample file info for debugging
+            for i, file_info in enumerate(extracted_files[:3]):
+                content_length = len(file_info.get("content", ""))
+                logger.info(f"   File {i+1}: {file_info.get('path', 'unknown')} ({content_length} chars)")
+            
+            return extracted_files
         
-        return code_files
+        # If no extracted files, return empty list (NO MOCK DATA)
+        logger.error("❌ NO REAL CODE FILES FOUND - Repository extraction failed")
+        logger.error("❌ This should not happen if repository cloning worked")
+        
+        # Debug: show what analysis_data contains
+        logger.error(f"❌ Analysis data keys: {list(analysis_data.keys())}")
+        if "code_files_data" in analysis_data:
+            logger.error(f"❌ Code files data: {analysis_data['code_files_data']}")
+        
+        # Return empty list - no mock data
+        return []
     
     def _create_agent_wrapper(self, agent_name: str, agent_instance: BaseAgent) -> AgentProtocol:
         """Create an agent wrapper that integrates with the handoff system."""
@@ -238,6 +239,8 @@ class OrchestratorAgent(BaseAgent):
             # Simulate multi-agent workflow with proper results
             if request_type == "repository_analysis":
                 results = await self._run_repository_analysis(request_data)
+            elif request_type == "local_file_analysis":
+                results = await self._run_file_analysis(request_data)
             elif request_type == "pr_review":
                 results = await self._run_pr_review(request_data)
             elif request_type == "documentation":
@@ -265,21 +268,80 @@ class OrchestratorAgent(BaseAgent):
                 error_message=str(e)
             )
     
+    async def run_local_folder_analysis_workflow(
+        self, 
+        local_folder_path: str, 
+        recipient_email: str, 
+        user_preferences: Dict = None,
+        notify_on_completion: bool = True
+    ) -> AnalysisResult:
+        """Run the complete local folder analysis workflow."""
+        try:
+            workflow_data = {
+                "local_folder_path": local_folder_path,
+                "recipient_email": recipient_email,
+                "user_preferences": user_preferences or {},
+                "notify_on_completion": notify_on_completion
+            }
+            
+            result = await self.handle_local_folder_request(workflow_data)
+            
+            return AnalysisResult(
+                agent_name=self.name,
+                timestamp=datetime.now(),
+                success=result["success"],
+                error_message=result.get("error"),
+                metadata=result
+            )
+            
+        except Exception as e:
+            logger.error(f"Local folder analysis workflow error: {str(e)}")
+            return AnalysisResult(
+                agent_name=self.name,
+                timestamp=datetime.now(),
+                success=False,
+                error_message=str(e)
+            )
+    
     async def _run_repository_analysis(self, request_data: Dict) -> Dict:
         """Run repository analysis workflow."""
         try:
+            # Support both repository URLs and local folder paths
             repo_url = request_data.get("repository_url")
+            local_folder = request_data.get("local_folder_path")
             
-            # Create RepositoryInfo object
-            repo_info = self._create_repository_info(repo_url)
-            
-            # Step 1: Repository Analysis
-            repo_analysis = await self.repo_analyzer.analyze(repo_info)
+            if local_folder:
+                # Use local folder analysis
+                logger.info(f"🔍 Analyzing local folder: {local_folder}")
+                repo_analysis = await self.repo_analyzer.analyze(local_folder)
+            else:
+                # Use repository URL analysis
+                repo_info = self._create_repository_info(repo_url)
+                repo_analysis = await self.repo_analyzer.analyze(repo_info)
             
             # Step 2: Code Review  
             # Extract code files from repository analysis for code review
+            # IMPORTANT: Use extracted data even if repo analysis reports failure (LLM rate limit issues)
             analysis_data = repo_analysis.metadata.get("analysis_data", {})
+            
+            # Debug logging to see what we actually have
+            code_files_data_raw = analysis_data.get("code_files_data", {})
+            logger.info(f"🔍 Debug - Repository analysis success: {repo_analysis.success}")
+            logger.info(f"🔍 Debug - Code files data keys: {list(code_files_data_raw.keys())}")
+            logger.info(f"🔍 Debug - Number of extracted files: {code_files_data_raw.get('file_count', 0)}")
+            
             code_files_data = self._prepare_code_files_for_review(analysis_data)
+            
+            # Log information about extracted code files  
+            if code_files_data and len(code_files_data) > 0 and any(len(f.get("content", "")) > 50 for f in code_files_data):
+                logger.info(f"✅ Using REAL extracted code from {len(code_files_data)} files for analysis")
+            else:
+                logger.warning("⚠️ No real code files extracted, using fallback data")
+                logger.warning(f"⚠️ Available code files count: {len(code_files_data)}")
+                if code_files_data:
+                    for i, f in enumerate(code_files_data[:3]):
+                        content_len = len(f.get("content", ""))
+                        logger.warning(f"⚠️ File {i+1}: {f.get('path', 'unknown')} - content length: {content_len}")
             
             code_review = await self.code_reviewer.analyze({
                 "files": code_files_data,
@@ -346,6 +408,77 @@ class OrchestratorAgent(BaseAgent):
             
         except Exception as e:
             logger.error(f"Repository analysis workflow error: {str(e)}")
+            return {"error": str(e), "workflow_status": "failed"}
+    
+    async def _run_file_analysis(self, request_data: Dict) -> Dict:
+        """Run file analysis workflow."""
+        try:
+            file_path = request_data.get("local_file_path")
+            
+            logger.info(f"🔍 Analyzing local file: {file_path}")
+            
+            # Step 1: Single File Analysis
+            file_analysis = await self.repo_analyzer.analyze_single_file(file_path)
+            
+            # Step 2: Code Review  
+            analysis_data = file_analysis.metadata.get("analysis_data", {})
+            
+            # Debug logging
+            logger.info(f"🔍 Debug - File analysis success: {file_analysis.success}")
+            
+            code_files_data = self._prepare_code_files_for_review(analysis_data)
+            
+            code_review = await self.code_reviewer.analyze({
+                "files": code_files_data,
+                "repository_context": analysis_data
+            })
+            
+            # Prepare consolidated results for notification
+            notification_results = {
+                "analysis_data": file_analysis.metadata,
+                "review_results": {
+                    "code_quality_score": code_review.metadata.get("code_quality_score", 85),
+                    "findings": code_review.metadata.get("findings", []),
+                    "suggestions": code_review.metadata.get("suggestions", [])
+                }
+            }
+            
+            # Step 3: Notification
+            notification_sent = None
+            if request_data.get("notify_on_completion", True):
+                notification_sent = await self.notification_agent.analyze({
+                    "recipient_email": request_data.get("recipient_email"),
+                    "type": "file_analysis",
+                    "results": notification_results,
+                    "file_info": {
+                        "path": file_path,
+                        "name": file_path.split('\\')[-1] if file_path else "Unknown"
+                    }
+                })
+            
+            return {
+                "file_analysis": {
+                    "success": file_analysis.success,
+                    "file_path": file_path,
+                    "total_lines": file_analysis.metadata.get("total_lines", 0)
+                },
+                "code_review": {
+                    "success": code_review.success,
+                    "quality_score": code_review.metadata.get("code_quality_score", 85),
+                    "critical_issues": len([f for f in code_review.metadata.get("findings", []) if f.get("severity") == "critical"]),
+                    "total_issues": len(code_review.metadata.get("findings", [])),
+                    "suggestions": code_review.metadata.get("suggestions", [])[:3]
+                },
+                "notification": {
+                    "sent": notification_sent.success if notification_sent else False,
+                    "send_result": notification_sent.metadata.get("send_result") if notification_sent else None
+                } if notification_sent else None,
+                "workflow_status": "completed",
+                "timestamp": datetime.now().isoformat()
+            }
+            
+        except Exception as e:
+            logger.error(f"File analysis workflow error: {str(e)}")
             return {"error": str(e), "workflow_status": "failed"}
     
     async def _run_pr_review(self, request_data: Dict) -> Dict:
@@ -476,6 +609,10 @@ class OrchestratorAgent(BaseAgent):
         """Handle documentation generation request."""
         return await self._execute_workflow("documentation", doc_info)
     
+    async def handle_local_file_request(self, file_info: Dict) -> Dict[str, Any]:
+        """Handle local file analysis request."""
+        return await self._execute_workflow("local_file_analysis", file_info)
+    
     async def _execute_workflow(self, workflow_type: str, data: Dict) -> Dict[str, Any]:
         """Execute a specific workflow type."""
         request_data = {
@@ -597,6 +734,41 @@ class OrchestratorAgent(BaseAgent):
             
         except Exception as e:
             logger.error(f"Manual review workflow error: {str(e)}")
+            return AnalysisResult(
+                agent_name=self.name,
+                timestamp=datetime.now(),
+                success=False,
+                error_message=str(e)
+            )
+    
+    async def run_local_file_analysis_workflow(
+        self, 
+        local_file_path: str, 
+        recipient_email: str, 
+        user_preferences: Dict = None,
+        notify_on_completion: bool = True
+    ) -> AnalysisResult:
+        """Run the complete local file analysis workflow."""
+        try:
+            workflow_data = {
+                "local_file_path": local_file_path,
+                "recipient_email": recipient_email,
+                "user_preferences": user_preferences or {},
+                "notify_on_completion": notify_on_completion
+            }
+            
+            result = await self.handle_local_file_request(workflow_data)
+            
+            return AnalysisResult(
+                agent_name=self.name,
+                timestamp=datetime.now(),
+                success=result["success"],
+                error_message=result.get("error"),
+                metadata=result
+            )
+            
+        except Exception as e:
+            logger.error(f"Local file analysis workflow error: {str(e)}")
             return AnalysisResult(
                 agent_name=self.name,
                 timestamp=datetime.now(),

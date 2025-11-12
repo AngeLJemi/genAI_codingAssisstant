@@ -93,6 +93,14 @@ class PRMonitorRequest(BaseModel):
     notification_preferences: Optional[Dict[str, Any]] = None
 
 
+class LocalFileRequest(BaseModel):
+    """Request model for local file analysis."""
+    file_path: str
+    recipient_email: str
+    user_preferences: Optional[Dict[str, Any]] = None
+    notify_on_completion: bool = True
+
+
 class ManualReviewRequest(BaseModel):
     """Request model for manual code review."""
     repo_url: HttpUrl
@@ -128,6 +136,7 @@ async def serve_frontend():
             "frontend": "Not found - please check frontend directory",
             "api_endpoints": [
                 "/api/submit-repository",
+                "/api/analyze-file",
                 "/api/monitor-repository", 
                 "/api/manual-review",
                 "/api/repositories",
@@ -147,6 +156,7 @@ async def api_root():
             "version": "1.0.0",
             "endpoints": [
                 "/api/submit-repository",
+                "/api/analyze-file",
                 "/api/monitor-repository", 
                 "/api/manual-review",
                 "/api/repositories",
@@ -214,6 +224,66 @@ async def submit_repository(
         
     except Exception as e:
         logger.error(f"Error submitting repository: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/analyze-file", response_model=APIResponse)
+async def analyze_local_file(
+    request: LocalFileRequest,
+    background_tasks: BackgroundTasks,
+    settings: Any = Depends(get_app_settings)
+):
+    """
+    Analyze a local file for code quality and issues.
+    
+    This endpoint:
+    1. Validates the local file path exists
+    2. Starts local file analysis workflow
+    3. Performs line-by-line code analysis 
+    4. Sends notification email when complete
+    """
+    try:
+        import os
+        from pathlib import Path
+        
+        # Validate file path exists
+        file_path = Path(request.file_path)
+        if not file_path.exists() or not file_path.is_file():
+            raise HTTPException(
+                status_code=400, 
+                detail=f"File path does not exist or is not a file: {request.file_path}"
+            )
+        
+        # Create workflow data for local file analysis
+        workflow_data = {
+            "workflow_type": "local_file_analysis",
+            "local_file_path": str(file_path.absolute()),
+            "file_name": file_path.name,
+            "recipient_email": request.recipient_email,
+            "user_preferences": request.user_preferences or {},
+            "notify_on_completion": request.notify_on_completion,
+            "request_timestamp": datetime.now().isoformat()
+        }
+        
+        # Start background analysis workflow
+        background_tasks.add_task(
+            run_local_file_analysis_workflow,
+            workflow_data
+        )
+        
+        return APIResponse(
+            success=True,
+            message=f"Local file analysis started for '{file_path.name}'",
+            data={
+                "file_path": str(file_path.absolute()),
+                "file_name": file_path.name,
+                "workflow_id": f"file_analysis_{file_path.stem}_{int(datetime.now().timestamp())}"
+            },
+            timestamp=datetime.now()
+        )
+        
+    except Exception as e:
+        logger.error(f"Error analyzing local folder: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
 
 
@@ -436,6 +506,25 @@ async def run_repository_analysis_workflow(workflow_data: Dict[str, Any]):
         
     except Exception as e:
         logger.error(f"Repository analysis workflow error: {str(e)}")
+
+
+async def run_local_file_analysis_workflow(workflow_data: Dict[str, Any]):
+    """Background task to run local file analysis workflow."""
+    try:
+        logger.info(f"Starting local file analysis workflow for {workflow_data['file_name']}")
+        
+        # Run orchestrator workflow for local file analysis
+        result = await orchestrator.run_local_file_analysis_workflow(
+            local_file_path=workflow_data['local_file_path'],
+            recipient_email=workflow_data['recipient_email'],
+            user_preferences=workflow_data.get('user_preferences', {}),
+            notify_on_completion=workflow_data.get('notify_on_completion', True)
+        )
+        
+        logger.info(f"Local file analysis workflow completed: {result.success}")
+        
+    except Exception as e:
+        logger.error(f"Local file analysis workflow error: {str(e)}")
 
 
 async def run_manual_review_workflow(workflow_data: Dict[str, Any]):

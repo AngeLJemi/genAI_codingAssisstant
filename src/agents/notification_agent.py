@@ -140,442 +140,615 @@ class NotificationAgent(BaseAgent):
             return await self._format_general_notification_email(results, repo_name, repo_url)
     
     async def _format_repository_analysis_email(self, results: Dict, repo_name: str, repo_url: str) -> Dict[str, str]:
-        """Format email for repository analysis completion using LLM generation."""
+        """Format email for repository analysis completion using AI-generated content."""
         
-        # Use LLM to generate comprehensive email content
+        try:
+            # Extract findings from results for analysis
+            findings = []
+            suggestions = []
+            quality_score = None
+            
+            # Parse different result structures
+            if isinstance(results, dict):
+                # Check for orchestrator results structure
+                if 'orchestrator_results' in results:
+                    orchestrator_data = results['orchestrator_results']
+                    if 'agent_results' in orchestrator_data:
+                        for agent_result in orchestrator_data['agent_results']:
+                            if 'findings' in agent_result:
+                                findings.extend(agent_result.get('findings', []))
+                            if 'suggestions' in agent_result:
+                                suggestions.extend(agent_result.get('suggestions', []))
+                            if 'code_quality_score' in agent_result:
+                                quality_score = agent_result['code_quality_score']
+                
+                # Direct findings in results
+                if 'findings' in results:
+                    findings.extend(results['findings'])
+                if 'suggestions' in results:
+                    suggestions.extend(results['suggestions'])
+                if 'code_quality_score' in results:
+                    quality_score = results['code_quality_score']
+            
+            # Use AI to generate professional email content
+            return await self._generate_ai_email_content(
+                email_type="repository_analysis",
+                repo_name=repo_name,
+                repo_url=repo_url,
+                findings=findings,
+                suggestions=suggestions,
+                quality_score=quality_score,
+                full_results=results
+            )
+            
+        except Exception as e:
+            logger.error(f"Error formatting repository analysis email: {str(e)}")
+            # Generate simple fallback email using AI
+            return await self._generate_ai_fallback_email(repo_name, repo_url, results, "Repository Analysis")
+    
+    async def _generate_ai_email_content(self, email_type: str, repo_name: str, repo_url: str, 
+                                       findings: List[Dict], suggestions: List[str], 
+                                       quality_score: Optional[float], full_results: Dict) -> Dict[str, str]:
+        """Generate professional email content using AI/LLM."""
+        
+        # Prepare analysis summary for AI
+        analysis_summary = {
+            "total_findings": len(findings),
+            "critical_count": len([f for f in findings if f.get('severity') == 'critical']),
+            "high_count": len([f for f in findings if f.get('severity') == 'high']),
+            "medium_count": len([f for f in findings if f.get('severity') == 'medium']),
+            "low_count": len([f for f in findings if f.get('severity') == 'low']),
+            "security_issues": len([f for f in findings if f.get('category') == 'security']),
+            "performance_issues": len([f for f in findings if f.get('category') == 'performance']),
+            "quality_issues": len([f for f in findings if f.get('category') == 'quality']),
+            "quality_score": quality_score
+        }
+        
+        # Get top priority findings for detailed inclusion
+        priority_findings = []
+        critical_findings = [f for f in findings if f.get('severity') == 'critical'][:3]
+        high_findings = [f for f in findings if f.get('severity') == 'high'][:2]
+        priority_findings.extend(critical_findings)
+        priority_findings.extend(high_findings)
+        
         prompt = f"""
-        Act as a Senior Software Engineer writing a code-focused email report. Generate a professional HTML email that emphasizes actionable code improvements:
+You are a Senior Software Engineer writing a professional code review email report. Generate a comprehensive yet concise email that developers will find actionable and valuable.
 
-        Repository: {repo_name} ({repo_url})
+REPOSITORY INFORMATION:
+- Name: {repo_name}
+- URL: {repo_url}
 
-        Analysis Results:
-        {json.dumps(results, indent=2, default=str)}
+ANALYSIS SUMMARY:
+{json.dumps(analysis_summary, indent=2)}
 
-        Requirements (CODE-ASSISTANT FOCUSED):
-        1. Create an HTML email (inline CSS) that acts like a pair-programming session summary.
-        2. Start with 1-line summary, then jump to "🔍 Key Code Issues Found" section.
-        3. For EACH finding, include:
-           - Issue title with severity badge (🔴 Critical, 🟡 Medium, etc.)
-           - One-sentence explanation
-           - "❌ Current Code:" with problematic code in <pre><code> block
-           - "✅ Suggested Fix:" with corrected code in <pre><code> block
-           - File path and line number reference
-        4. Add "🚀 Priority Action Items" section with 3-5 numbered steps.
-        5. Keep explanatory text minimal - focus on showing actual code changes.
-        6. Use syntax highlighting hints in code blocks (```python, ```csharp, etc.)
-        7. Include a brief repo stats summary (languages, files, quality score if available).
+PRIORITY FINDINGS (Top Issues):
+{json.dumps(priority_findings, indent=2, default=str)}
 
-        Style: Professional but developer-friendly, like a senior engineer's code review comments.
+TOP SUGGESTIONS:
+{json.dumps(suggestions[:5], indent=2) if suggestions else "No specific suggestions provided"}
 
-        Generate both:
-        EMAIL_SUBJECT: [concise subject focusing on findings count and severity]
-        EMAIL_BODY: [complete HTML with inline styles, emphasizing code examples]
-        """
+REQUIREMENTS:
+1. Generate a professional email with clear structure and actionable content
+2. Create an engaging subject line that indicates urgency/priority appropriately
+3. Write in a collaborative, constructive tone (like a senior engineer's code review)
+4. Focus on the most critical issues first, with specific details
+5. For each major finding, include:
+   - Clear issue description
+   - File location and line number
+   - Impact explanation
+   - Specific fix recommendation
+6. Include an action plan section with prioritized next steps
+7. Add repository statistics and quality insights
+8. Keep it professional but approachable
+9. Use emojis sparingly for visual organization
+10. Structure the email with clear sections and good readability
 
+EMAIL SECTIONS TO INCLUDE:
+- Brief executive summary
+- Critical issues that need immediate attention
+- High priority recommendations
+- Quick wins and easy improvements
+- Repository health overview
+- Recommended next actions
+- Supportive closing
+
+Generate the email in this format:
+SUBJECT: [Your suggested subject line]
+
+BODY: [Complete HTML email content with professional styling, tables for findings, inline CSS, and proper structure]
+
+Requirements for HTML email:
+- Use inline CSS for maximum email client compatibility
+- Create a professional layout with header, main content, and footer
+- Use appropriate colors: Critical (red/orange), High (yellow), Medium (blue), Low (green)
+- Include tables or structured divs for findings
+- Make it visually appealing and easy to scan
+- Use proper HTML structure (DOCTYPE, head, body)
+- Style should be modern and professional
+
+Make the email informative, actionable, and visually professional. Focus on helping the developer improve their code effectively.
+"""
+        
         message = self.create_message(prompt)
         response = await self.run_analysis([message])
         response_text = response.text if hasattr(response, 'text') else str(response)
-
-        # Parse the LLM response to extract subject and body
-        try:
-            lines = response_text.split('\n')
-            subject = ""
-            body = ""
-            
-            subject_found = False
-            body_found = False
-            
-            for line in lines:
-                if line.startswith('EMAIL_SUBJECT:'):
-                    subject = line.replace('EMAIL_SUBJECT:', '').strip()
-                    subject_found = True
-                elif line.startswith('EMAIL_BODY:'):
-                    body_found = True
-                elif body_found:
-                    body += line + '\n'
-            
-            # Fallback if parsing fails
-            if not subject_found:
-                subject = f"✅ Repository Analysis Complete - {repo_name}"
-            
-            if not body_found or not body.strip():
-                body = f"""
-                <html><body style="font-family: Arial, sans-serif;">
-                <h2>🔍 Repository Analysis Complete</h2>
-                <p>Analysis completed for repository: <strong>{repo_name}</strong></p>
-                <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-                <h3>Analysis Results:</h3>
-                <pre>{json.dumps(results, indent=2, default=str)}</pre>
-                <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-                </body></html>
-                """
-            
-        except Exception as e:
-            logger.error(f"Error parsing LLM email response: {str(e)}")
-            # Fallback email
-            subject = f"✅ Repository Analysis Complete - {repo_name}"
-            body = f"""
-            <html><body style="font-family: Arial, sans-serif; color: #333;">
-            <h2>🔍 Repository Analysis Complete</h2>
-            <p>Analysis completed for repository: <strong>{repo_name}</strong></p>
-            <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-            <h3>Analysis Results:</h3>
-            <pre style="background: #f5f5f5; padding: 10px; border-radius: 5px;">{json.dumps(results, indent=2, default=str)}</pre>
-            <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-            </body></html>
-            """
         
-        return {"subject": subject, "body": body.strip()}
+        # Parse AI response
+        try:
+            if "SUBJECT:" in response_text and "BODY:" in response_text:
+                parts = response_text.split("BODY:", 1)
+                subject_part = parts[0].replace("SUBJECT:", "").strip()
+                body_part = parts[1].strip()
+                
+                # Clean up HTML code blocks from AI response
+                body_part = self._clean_html_code_blocks(body_part)
+                
+                return {"subject": subject_part, "body": body_part}
+            else:
+                # Fallback parsing
+                lines = response_text.split('\n')
+                subject = f"🔍 Code Analysis Complete - {repo_name}"
+                body = response_text
+                
+                # Try to extract subject if present
+                for line in lines[:5]:  # Check first few lines
+                    if line.lower().startswith('subject:'):
+                        subject = line.split(':', 1)[1].strip()
+                        body = '\n'.join(lines[lines.index(line)+1:]).strip()
+                        break
+                
+                return {"subject": subject, "body": body}
+                
+        except Exception as e:
+            logger.error(f"Error parsing AI email response: {str(e)}")
+            # Generate structured fallback
+            return await self._generate_ai_fallback_email(repo_name, repo_url, full_results, email_type)
+    
+    async def _generate_ai_fallback_email(self, repo_name: str, repo_url: str, results: Dict, email_type: str) -> Dict[str, str]:
+        """Generate a fallback email using AI when main generation fails."""
+        
+        prompt = f"""
+Generate a professional {email_type.replace('_', ' ').title()} email for a code repository analysis.
+
+Repository: {repo_name}
+URL: {repo_url}
+
+Analysis Results Summary:
+{json.dumps(results, indent=2, default=str)[:1500]}...
+
+Create a concise, professional email that:
+1. Has an appropriate subject line
+2. Summarizes the analysis completion
+3. Highlights key findings or results
+4. Provides next steps
+5. Is written in a professional but friendly tone
+6. Uses plain text formatting (NO HTML tags)
+
+Format as:
+SUBJECT: [subject line]
+
+BODY: [email content]
+"""
+        
+        message = self.create_message(prompt)
+        response = await self.run_analysis([message])
+        response_text = response.text if hasattr(response, 'text') else str(response)
+        
+        # Parse response
+        try:
+            if "SUBJECT:" in response_text and "BODY:" in response_text:
+                parts = response_text.split("BODY:", 1)
+                subject = parts[0].replace("SUBJECT:", "").strip()
+                body = parts[1].strip()
+                return {"subject": subject, "body": body}
+            else:
+                return {
+                    "subject": f"📧 {email_type.replace('_', ' ').title()} Complete - {repo_name}",
+                    "body": response_text
+                }
+        except Exception:
+            return {
+                "subject": f"📧 {email_type.replace('_', ' ').title()} Complete - {repo_name}",
+                "body": f"""
+{email_type.replace('_', ' ').title()} Complete
+
+Repository: {repo_name}
+URL: {repo_url}
+
+The analysis has been completed for your repository. Please review the results and take appropriate action based on the findings.
+
+Results summary: {len(str(results))} characters of analysis data generated.
+
+Generated by AI Code Review System
+{datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}
+"""
+            }
+    
+    # NOTE: HTML-based email methods have been replaced with AI-generated plain text emails
+    # The following methods are kept for reference but not used in the current implementation
+    
+    def _build_structured_email_html(self, repo_name: str, repo_url: str, findings: List[Dict], 
+                                   suggestions: List[str], quality_score: Optional[float], 
+                                   full_results: Dict) -> str:
+        """DEPRECATED: Build a structured HTML email - replaced with AI-generated content."""
+        logger.warning("HTML email generation is deprecated. Using AI-generated plain text emails instead.")
+        
+        # This method is kept for backward compatibility but should not be used
+        # All email generation now uses AI/LLM to create professional plain text emails
+        return f"""
+This HTML email method has been replaced with AI-generated plain text emails.
+
+Repository: {repo_name}
+URL: {repo_url}
+Findings: {len(findings)} issues found
+Quality Score: {quality_score or 'N/A'}
+
+Please use the AI-generated email methods instead.
+"""
+    
+    def _format_finding_html(self, finding: Dict, severity_class: str) -> str:
+        """DEPRECATED: Format a single finding as HTML - replaced with AI-generated content."""
+        logger.warning("HTML finding formatting is deprecated. Using AI-generated plain text instead.")
+        
+        # Return simple text version for backward compatibility
+        title = finding.get('title', 'Code Issue')
+        description = finding.get('description', 'No description available')
+        file_path = finding.get('file_path', 'Unknown file')
+        line_number = finding.get('line_number', 'Unknown')
+        
+        return f"""
+{severity_class.upper()}: {title}
+Description: {description}
+Location: {file_path} (Line {line_number})
+---
+"""
+    
+    def _format_repository_stats_html(self, results: Dict) -> str:
+        """DEPRECATED: Format repository statistics as HTML - replaced with AI-generated content."""
+        logger.warning("HTML stats formatting is deprecated. Using AI-generated plain text instead.")
+        
+        # Return simple text version for backward compatibility
+        try:
+            analysis_data = results.get('analysis_data', {})
+            total_files = analysis_data.get('total_files', 'Unknown')
+            languages = analysis_data.get('languages', {})
+            
+            return f"""
+Repository Statistics:
+- Files Analyzed: {total_files}
+- Languages: {', '.join(list(languages.keys())[:3])}
+"""
+        except Exception as e:
+            return f"Statistics unavailable: {str(e)}"
+    
+    def _generate_fallback_email(self, repo_name: str, repo_url: str, results: Dict, email_type: str) -> Dict[str, str]:
+        """Generate a simple fallback email when advanced formatting fails - now uses plain text instead of HTML."""
+        subject = f"📧 {email_type} Complete - {repo_name}"
+        
+        # Extract key information from results
+        total_files = results.get('analysis_data', {}).get('total_files', 'Unknown')
+        findings = results.get('findings', [])
+        critical_count = len([f for f in findings if f.get('severity') == 'critical'])
+        high_count = len([f for f in findings if f.get('severity') == 'high'])
+        
+        body = f"""
+{email_type} Complete - {repo_name}
+
+Repository: {repo_name}
+URL: {repo_url}
+Analysis Date: {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}
+
+SUMMARY:
+- Files Analyzed: {total_files}
+- Total Issues Found: {len(findings)}
+- Critical Issues: {critical_count}
+- High Priority Issues: {high_count}
+
+The {email_type.lower()} has been completed for your repository. Please review the findings and take appropriate action for any critical or high-priority issues identified.
+
+For detailed analysis results, please check the full report or contact your development team.
+
+---
+Generated by AI Code Review System
+Need assistance? Contact your development team.
+"""
+        
+        return {"subject": subject, "body": body}
     
     async def _format_pr_review_email(self, results: Dict, repo_name: str, repo_url: str) -> Dict[str, str]:
-        """Format email for PR review completion using LLM generation."""
+        """Format email for PR review completion using AI generation."""
+        
+        # Extract PR-specific information
+        pr_info = results.get("pr_info", {})
+        pr_number = pr_info.get("number", "Unknown")
+        pr_title = pr_info.get("title", "Pull Request")
         
         prompt = f"""
-        Act as a Senior Code Reviewer writing a Pull Request review email. Generate an HTML email that provides specific, actionable code feedback:
+You are a Senior Code Reviewer writing a Pull Request review email. Generate a professional, actionable PR review summary.
 
-        Repository: {repo_name} ({repo_url})
+PULL REQUEST INFORMATION:
+- Repository: {repo_name}
+- URL: {repo_url}
+- PR Number: #{pr_number}
+- PR Title: {pr_title}
 
-        PR Review Results:
-        {json.dumps(results, indent=2, default=str)}
+PR REVIEW RESULTS:
+{json.dumps(results, indent=2, default=str)}
 
-        Requirements (PULL REQUEST REVIEW FOCUSED):
-        1. Create an HTML email (inline CSS) that reads like a thorough GitHub PR review.
-        2. Start with PR summary line and overall risk assessment (🟢 Low | 🟡 Medium | 🔴 High).
-        3. Add "⚠️ Issues to Address" section with each finding showing:
-           - Issue type and severity with emoji indicators
-           - Specific file path and line numbers
-           - "Before:" code block showing current implementation
-           - "After:" code block showing recommended fix
-           - Brief rationale (1 sentence)
-        4. Include "✅ What's Good" section highlighting positive aspects of the PR.
-        5. Add "🎯 Recommendation" section with clear decision: 
-           - ✅ Approve | 🔄 Request Changes | 💬 Comment Only
-        6. Provide "📋 Checklist for Developer" with specific action items.
-        7. Use GitHub-style code review language and formatting.
-        8. Focus heavily on showing exact code changes needed.
+REQUIREMENTS:
+1. Write like an experienced tech lead reviewing a pull request
+2. Provide clear recommendation: Approve, Request Changes, or Comment Only
+3. Focus on actionable feedback with specific file/line references
+4. Include both positive aspects and areas for improvement
+5. Structure with clear sections for easy scanning
+6. Use professional but collaborative tone
+7. Include specific next steps for the developer
+8. Generate HTML email with professional styling and inline CSS
 
-        Style: Direct, constructive feedback like an experienced team lead's PR review.
+EMAIL SECTIONS:
+- PR Summary and Overall Assessment
+- Risk Level (Low/Medium/High) based on findings
+- Issues to Address (if any)
+- What's Working Well (positive feedback)
+- Recommendation (Approve/Request Changes/Comment)
+- Action Items for Developer
+- Additional Notes or Resources
 
-        Generate both:
-        EMAIL_SUBJECT: [PR-focused subject with recommendation status]
-        EMAIL_BODY: [complete HTML with extensive code examples and specific guidance]
-        """
+Format as:
+SUBJECT: [PR review subject with clear status]
+
+BODY: [Complete HTML email with professional styling, tables for findings, and clear visual hierarchy]
+
+Make it constructive and helpful for the developer with proper HTML formatting.
+"""
 
         message = self.create_message(prompt)
         response = await self.run_analysis([message])
         response_text = response.text if hasattr(response, 'text') else str(response)
 
-        # Parse LLM response
-        try:
-            lines = response_text.split('\n')
-            subject = ""
-            body = ""
-            
-            subject_found = False
-            body_found = False
-            
-            for line in lines:
-                if line.startswith('EMAIL_SUBJECT:'):
-                    subject = line.replace('EMAIL_SUBJECT:', '').strip()
-                    subject_found = True
-                elif line.startswith('EMAIL_BODY:'):
-                    body_found = True
-                elif body_found:
-                    body += line + '\n'
-            
-            # Fallbacks
-            if not subject_found:
-                pr_info = results.get("pr_info", {})
-                pr_number = pr_info.get("number", "Unknown")
-                subject = f"🔍 PR Review Complete - #{pr_number} - {repo_name}"
-            
-            if not body_found or not body.strip():
-                body = f"""
-                <html><body style="font-family: Arial, sans-serif;">
-                <h2>🔍 Pull Request Review Complete</h2>
-                <p>PR review completed for repository: <strong>{repo_name}</strong></p>
-                <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-                <h3>Review Results:</h3>
-                <pre>{json.dumps(results, indent=2, default=str)}</pre>
-                <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-                </body></html>
-                """
-            
-        except Exception as e:
-            logger.error(f"Error parsing LLM PR email response: {str(e)}")
-            subject = f"🔍 PR Review Complete - {repo_name}"
-            body = f"""
-            <html><body style="font-family: Arial, sans-serif;">
-            <h2>🔍 Pull Request Review Complete</h2>
-            <p>PR review completed for repository: <strong>{repo_name}</strong></p>
-            <h3>Review Results:</h3>
-            <pre style="background: #f5f5f5; padding: 10px;">{json.dumps(results, indent=2, default=str)}</pre>
-            </body></html>
-            """
-        
-        return {"subject": subject, "body": body.strip()}
+        # Parse AI response
+        return self._parse_ai_email_response(response_text, f"🔍 PR Review Complete - #{pr_number} - {repo_name}")
     
     async def _format_documentation_email(self, results: Dict, repo_name: str, repo_url: str) -> Dict[str, str]:
-        """Format email for documentation generation completion using LLM generation."""
+        """Format email for documentation generation completion using AI generation."""
         
         prompt = f"""
-        Generate a professional HTML email report for completed documentation generation. Use the following data:
+You are a Technical Documentation Specialist writing a documentation completion report. Generate a professional email about documentation generation results.
 
-        Repository Information:
-        - Name: {repo_name}
-        - URL: {repo_url}
+REPOSITORY INFORMATION:
+- Name: {repo_name}
+- URL: {repo_url}
 
-        Documentation Results:
-        {json.dumps(results, indent=2, default=str)}
+DOCUMENTATION RESULTS:
+{json.dumps(results, indent=2, default=str)}
 
-        Requirements:
-        1. Create a professional HTML email with inline CSS styling
-        2. Summarize what documentation was generated
-        3. Show documentation coverage metrics
-        4. List specific documentation types created
-        5. Provide next steps and recommendations
-        6. Include sections for:
-           - Documentation Summary
-           - Coverage Metrics
-           - Generated Content Types
-           - Quality Assessment
-           - Usage Instructions
-           - Next Steps and Recommendations
-        7. Use appropriate emojis and professional styling
-        8. Make it actionable and informative
+REQUIREMENTS:
+1. Write a professional email about documentation generation completion
+2. Summarize what types of documentation were created
+3. Highlight coverage metrics and quality assessment
+4. Provide actionable next steps for documentation usage
+5. Include recommendations for maintenance and improvement
+6. Use clear, professional tone suitable for developers and project managers
+7. Structure with logical sections for easy reading
+8. Generate HTML email with professional styling and clear visual sections
 
-        Format as:
-        EMAIL_SUBJECT: [subject here]
-        EMAIL_BODY: [complete HTML here]
-        """
+EMAIL SECTIONS:
+- Documentation Generation Summary
+- Coverage and Quality Metrics
+- Generated Documentation Types
+- Access and Usage Instructions
+- Recommended Next Steps
+- Maintenance Guidelines
+
+Format as:
+SUBJECT: [documentation completion subject]
+
+BODY: [Complete HTML email with professional styling, clear sections, and visual hierarchy]
+
+Make it informative and actionable for the development team with proper HTML formatting.
+"""
 
         message = self.create_message(prompt)
         response = await self.run_analysis([message])
         response_text = response.text if hasattr(response, 'text') else str(response)
 
-        # Parse LLM response
-        try:
-            lines = response_text.split('\n')
-            subject = ""
-            body = ""
-            
-            subject_found = False
-            body_found = False
-            
-            for line in lines:
-                if line.startswith('EMAIL_SUBJECT:'):
-                    subject = line.replace('EMAIL_SUBJECT:', '').strip()
-                    subject_found = True
-                elif line.startswith('EMAIL_BODY:'):
-                    body_found = True
-                elif body_found:
-                    body += line + '\n'
-            
-            if not subject_found:
-                subject = f"📚 Documentation Generated - {repo_name}"
-            
-            if not body_found or not body.strip():
-                body = f"""
-                <html><body style="font-family: Arial, sans-serif;">
-                <h2>📚 Documentation Generation Complete</h2>
-                <p>Documentation generated for repository: <strong>{repo_name}</strong></p>
-                <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-                <h3>Documentation Results:</h3>
-                <pre>{json.dumps(results, indent=2, default=str)}</pre>
-                <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-                </body></html>
-                """
-            
-        except Exception as e:
-            logger.error(f"Error parsing LLM documentation email response: {str(e)}")
-            subject = f"📚 Documentation Generated - {repo_name}"
-            body = f"""<html><body><h2>Documentation Complete</h2><p>Repository: {repo_name}</p></body></html>"""
-        
-        return {"subject": subject, "body": body.strip()}
+        # Parse AI response
+        return self._parse_ai_email_response(response_text, f"📚 Documentation Generated - {repo_name}")
     
     async def _format_critical_alert_email(self, results: Dict, repo_name: str, repo_url: str) -> Dict[str, str]:
-        """Format email for critical security alerts using LLM generation."""
+        """Format email for critical security alerts using AI generation."""
+        
+        # Extract critical security findings
+        critical_findings = []
+        if isinstance(results, dict):
+            all_findings = results.get('findings', [])
+            critical_findings = [f for f in all_findings if f.get('severity') == 'critical' and f.get('category') == 'security']
         
         prompt = f"""
-        Act as a Security Engineer writing an URGENT security alert email. Generate an HTML email that provides immediate, actionable security guidance:
+You are a Security Incident Response Engineer writing an URGENT security alert email. Generate a critical security notification that demands immediate action.
 
-        Repository: {repo_name} ({repo_url})
+REPOSITORY INFORMATION:
+- Name: {repo_name}
+- URL: {repo_url}
 
-        Critical Security Results:
-        {json.dumps(results, indent=2, default=str)}
+CRITICAL SECURITY RESULTS:
+{json.dumps(results, indent=2, default=str)}
 
-        Requirements (CRITICAL SECURITY ALERT):
-        1. Create an URGENT HTML email (red/orange colors, bold styling) that demands immediate attention.
-        2. Start with "🚨 CRITICAL SECURITY ALERT" header and severity assessment.
-        3. Add "⚠️ Vulnerabilities Detected" section showing each critical issue:
-           - Vulnerability type (SQL Injection, XSS, etc.) with CVSS score if available
-           - Vulnerable code location (file + line number)
-           - "🔓 Vulnerable Code:" block showing problematic implementation
-           - "🔒 Secure Fix:" block showing corrected implementation
-           - Risk explanation in 1-2 sentences
-        4. Include "💥 Immediate Impact" section explaining potential consequences.
-        5. Add "🎯 URGENT ACTION REQUIRED" section with numbered steps:
-           - Immediate mitigation steps
-           - Code fixes to implement
-           - Testing verification steps
-           - Timeline for remediation
-        6. Include "📞 Need Help?" section with escalation contacts.
-        7. Use prominent visual styling (red borders, bold text, warning emojis).
-        8. Focus on specific code changes needed rather than general security advice.
+CRITICAL SECURITY FINDINGS:
+{json.dumps(critical_findings, indent=2, default=str) if critical_findings else "No specific critical findings extracted"}
 
-        Style: Urgent but professional, like a security team's incident response communication.
+REQUIREMENTS - URGENT SECURITY ALERT:
+1. Write with URGENT tone that conveys the severity and need for immediate action
+2. Focus on specific vulnerabilities and their immediate risks
+3. Provide clear, actionable remediation steps with priorities
+4. Include impact assessment and potential consequences
+5. Give specific timelines for remediation
+6. Use security-focused language appropriate for incident response
+7. Structure for quick scanning during security incidents
+8. Generate HTML email with urgent styling, red alerts, and clear visual priority
 
-        Generate both:
-        EMAIL_SUBJECT: [URGENT security alert with clear action needed]
-        EMAIL_BODY: [complete urgent HTML with extensive security-focused code examples]
-        """
+EMAIL SECTIONS:
+- URGENT ALERT HEADER with severity level
+- Executive Summary (2-3 lines max)
+- Critical Vulnerabilities Detected (specific issues)
+- Immediate Risk Assessment
+- REQUIRED ACTIONS (prioritized steps with timelines)
+- Verification Steps
+- Escalation Information
+- Follow-up Requirements
+
+Format as:
+SUBJECT: [URGENT security alert subject - clear action required]
+
+BODY: [Complete URGENT HTML security alert with red styling, alert boxes, and clear visual hierarchy]
+
+Use language that conveys urgency while remaining professional and actionable with proper HTML formatting.
+"""
 
         message = self.create_message(prompt)
         response = await self.run_analysis([message])
         response_text = response.text if hasattr(response, 'text') else str(response)
 
-        # Parse LLM response
-        try:
-            lines = response_text.split('\n')
-            subject = ""
-            body = ""
-            
-            subject_found = False
-            body_found = False
-            
-            for line in lines:
-                if line.startswith('EMAIL_SUBJECT:'):
-                    subject = line.replace('EMAIL_SUBJECT:', '').strip()
-                    subject_found = True
-                elif line.startswith('EMAIL_BODY:'):
-                    body_found = True
-                elif body_found:
-                    body += line + '\n'
-            
-            if not subject_found:
-                subject = f"🚨 CRITICAL SECURITY ALERT - {repo_name} - IMMEDIATE ACTION REQUIRED"
-            
-            if not body_found or not body.strip():
-                body = f"""
-                <html><body style="font-family: Arial, sans-serif;">
-                <h1 style="color: #dc3545;">🚨 CRITICAL SECURITY ALERT</h1>
-                <p><strong>Critical security issues detected in repository: {repo_name}</strong></p>
-                <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-                <h3>Critical Issues:</h3>
-                <pre style="background: #f8d7da; padding: 10px; border: 1px solid #f5c6cb;">{json.dumps(results, indent=2, default=str)}</pre>
-                <p style="color: #dc3545;"><strong>IMMEDIATE ACTION REQUIRED</strong></p>
-                <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-                </body></html>
-                """
-            
-        except Exception as e:
-            logger.error(f"Error parsing LLM critical alert email response: {str(e)}")
-            subject = f"🚨 CRITICAL SECURITY ALERT - {repo_name}"
-            body = f"""<html><body><h1 style="color:red;">CRITICAL SECURITY ALERT</h1><p>Repository: {repo_name}</p></body></html>"""
-        
-        return {"subject": subject, "body": body.strip()}
+        # Parse AI response
+        return self._parse_ai_email_response(response_text, f"🚨 CRITICAL SECURITY ALERT - {repo_name} - IMMEDIATE ACTION REQUIRED")
     
     async def _format_general_notification_email(self, results: Dict, repo_name: str, repo_url: str) -> Dict[str, str]:
-        """Format general notification email using LLM generation."""
+        """Format general notification email using AI generation."""
         
         prompt = f"""
-        Act as a Code Quality Assistant writing a concise code review summary email. Generate an HTML email focused on actionable developer guidance:
+You are a Code Quality Assistant writing a friendly code review summary email. Generate a helpful notification about completed analysis.
 
-        Repository: {repo_name} ({repo_url})
+REPOSITORY INFORMATION:
+- Name: {repo_name}
+- URL: {repo_url}
 
-        Analysis Results:
-        {json.dumps(results, indent=2, default=str)}
+ANALYSIS RESULTS:
+{json.dumps(results, indent=2, default=str)}
 
-        Requirements (DEVELOPER-FOCUSED NOTIFICATION):
-        1. Create a compact HTML email (inline CSS) that acts like a automated code review summary.
-        2. Start with one-line analysis summary and quality score if available.
-        3. Add "🔍 Top Issues to Fix" section (limit to 4-6 most important):
-           - Each issue: brief title + severity indicator
-           - Show problematic code pattern in <pre><code> block (3-5 lines)
-           - Show improved version in <pre><code> block (3-5 lines)
-           - Include file reference
-        4. Add "⚡ Quick Wins" section listing 3-4 easy improvements.
-        5. Include "📈 Code Health Summary" with metrics (if available):
-           - Files analyzed, issues found, quality score
-           - Language breakdown, test coverage insights
-        6. End with "🎯 Recommended Next Actions" (2-4 prioritized steps).
-        7. Keep the tone helpful and encouraging, like a mentor's guidance.
-        8. Emphasize practical, implementable suggestions over theoretical advice.
+REQUIREMENTS:
+1. Write in a friendly, encouraging tone like a helpful senior developer
+2. Provide a balanced view of what's working well and what could improve
+3. Focus on actionable, practical suggestions rather than theoretical advice
+4. Include specific examples where possible
+5. Make it motivating and supportive for the developer
+6. Structure for easy reading and quick action
+7. Generate HTML email with friendly styling, colors, and supportive visual design
 
-        Style: Friendly but professional, like a senior developer's helpful feedback during a code walkthrough.
+EMAIL SECTIONS:
+- Brief analysis summary with positive tone
+- What's Working Well (highlight strengths)
+- Areas for Improvement (constructive suggestions)
+- Quick Wins (easy improvements)
+- Code Health Overview (metrics if available)
+- Recommended Next Steps
+- Encouragement and support
 
-        Generate both:
-        EMAIL_SUBJECT: [friendly subject focusing on code improvements available]
-        EMAIL_BODY: [complete HTML emphasizing practical code examples and guidance]
-        """
+Format as:
+SUBJECT: [friendly, encouraging subject about code improvements]
+
+BODY: [Complete helpful HTML email with supportive styling, positive colors, and clear structure]
+
+Keep the tone supportive and constructive, like a mentor providing helpful feedback with proper HTML formatting.
+"""
 
         message = self.create_message(prompt)
         response = await self.run_analysis([message])
         response_text = response.text if hasattr(response, 'text') else str(response)
 
-        # Parse LLM response
-        try:
-            lines = response_text.split('\n')
-            subject = ""
-            body = ""
-            
-            subject_found = False
-            body_found = False
-            
-            for line in lines:
-                if line.startswith('EMAIL_SUBJECT:'):
-                    subject = line.replace('EMAIL_SUBJECT:', '').strip()
-                    subject_found = True
-                elif line.startswith('EMAIL_BODY:'):
-                    body_found = True
-                elif body_found:
-                    body += line + '\n'
-            
-            if not subject_found:
-                subject = f"📧 Code Review Complete - {repo_name}"
-            
-            if not body_found or not body.strip():
-                body = f"""
-                <html><body style="font-family: Arial, sans-serif;">
-                <h2>📧 Code Review Notification</h2>
-                <p>Code review completed for repository: <strong>{repo_name}</strong></p>
-                <p>Repository URL: <a href="{repo_url}">{repo_url}</a></p>
-                <h3>Analysis Results:</h3>
-                <pre>{json.dumps(results, indent=2, default=str)}</pre>
-                <p><em>Generated by AI Code Review System - {datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}</em></p>
-                </body></html>
-                """
-            
-        except Exception as e:
-            logger.error(f"Error parsing LLM general email response: {str(e)}")
-            subject = f"📧 Code Review Complete - {repo_name}"
-            body = f"""<html><body><h2>Code Review Complete</h2><p>Repository: {repo_name}</p></body></html>"""
+        # Parse AI response
+        return self._parse_ai_email_response(response_text, f"📧 Code Review Complete - {repo_name}")
+    
+    def _clean_html_code_blocks(self, content: str) -> str:
+        """Remove ```html``` code block markers from AI-generated content."""
+        import re
         
-        return {"subject": subject, "body": body.strip()}
+        # Remove ```html and ``` markers
+        content = re.sub(r'^```html\s*\n?', '', content, flags=re.MULTILINE)
+        content = re.sub(r'^```\s*$', '', content, flags=re.MULTILINE)
+        content = re.sub(r'```\s*$', '', content)
+        
+        # Clean up any remaining markdown code block markers
+        content = re.sub(r'^```.*?\n', '', content, flags=re.MULTILINE)
+        
+        # Trim whitespace
+        content = content.strip()
+        
+        return content
+    
+    def _parse_ai_email_response(self, response_text: str, fallback_subject: str) -> Dict[str, str]:
+        """Parse AI-generated email response into subject and body."""
+        try:
+            if "SUBJECT:" in response_text and "BODY:" in response_text:
+                parts = response_text.split("BODY:", 1)
+                subject = parts[0].replace("SUBJECT:", "").strip()
+                body = parts[1].strip()
+                
+                # Clean up HTML code blocks
+                body = self._clean_html_code_blocks(body)
+                
+                return {"subject": subject, "body": body}
+            else:
+                # Try alternative parsing
+                lines = response_text.split('\n')
+                subject = fallback_subject
+                body = response_text
+                
+                # Look for subject in first few lines
+                for i, line in enumerate(lines[:5]):
+                    if line.lower().startswith('subject:'):
+                        subject = line.split(':', 1)[1].strip()
+                        body = '\n'.join(lines[i+1:]).strip()
+                        break
+                
+                # Clean up HTML code blocks
+                body = self._clean_html_code_blocks(body)
+                
+                return {"subject": subject, "body": body}
+                
+        except Exception as e:
+            logger.error(f"Error parsing AI email response: {str(e)}")
+            return {
+                "subject": fallback_subject,
+                "body": f"""
+Email Generation Complete
+
+The analysis has been completed for your repository.
+
+Repository: {fallback_subject.split(' - ')[-1] if ' - ' in fallback_subject else 'Unknown'}
+
+Please review the results and take appropriate action based on the findings.
+
+Generated by AI Code Review System
+{datetime.now().strftime('%Y-%m-%d %H:%M:%S UTC')}
+
+Raw Response:
+{response_text[:500]}...
+"""
+            }
     
     def _format_critical_issues_html(self, findings: List[Dict]) -> str:
-        """Format critical issues as HTML."""
+        """DEPRECATED: Format critical issues as HTML - replaced with AI-generated content."""
+        logger.warning("HTML critical issues formatting is deprecated. Using AI-generated plain text instead.")
+        
         critical_issues = [f for f in findings if f.get("severity") == "critical"]
         
         if not critical_issues:
-            return ""
+            return "No critical issues found."
         
-        html = "<ul>"
-        for issue in critical_issues[:5]:  # Limit to 5 critical issues
-            html += f"""
-            <li style="margin: 10px 0; padding: 10px; background: #fff5f5; border-left: 4px solid #dc3545;">
-                <strong>{issue.get('title', 'Critical Issue')}</strong><br>
-                <span style="color: #666;">{issue.get('file_path', 'Unknown file')}</span><br>
-                {issue.get('description', 'No description available')}<br>
-                <em style="color: #28a745;">Suggestion: {issue.get('suggestion', 'Manual review required')}</em>
-            </li>
-            """
-        html += "</ul>"
+        # Return simple text version for backward compatibility
+        result = "CRITICAL ISSUES:\n"
+        for i, issue in enumerate(critical_issues[:5], 1):
+            result += f"""
+{i}. {issue.get('title', 'Critical Issue')}
+   File: {issue.get('file_path', 'Unknown file')}
+   Description: {issue.get('description', 'No description available')}
+   Suggestion: {issue.get('suggestion', 'Manual review required')}
+"""
         
         if len(critical_issues) > 5:
-            html += f"<p><em>... and {len(critical_issues) - 5} more critical issues.</em></p>"
+            result += f"... and {len(critical_issues) - 5} more critical issues.\n"
         
-        return html
+        return result
     
     async def _send_email(self, recipient: str, subject: str, body: str, access_token: str) -> bool:
         """Send email via Microsoft Graph API."""
